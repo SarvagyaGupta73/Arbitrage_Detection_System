@@ -30,9 +30,9 @@ public:
     static ArbitrageEngine& instance();
     
     // Configuration
-    double min_spread_threshold = -100.0; // Accept any spread
-    double trading_fee_percentage = 0.0; // No trading fee for test
-    double min_profit_threshold = -100000.0;  // Accept any profit
+    double min_spread_threshold = 0.1; // 0.1% minimum spread for realistic arbitrage
+    double trading_fee_percentage = 0.1; // 0.1% trading fee per trade
+    double min_profit_threshold = 1.0;  // $1 minimum profit after fees
     
     // Arbitrage detection
     void detect_cross_exchange_arbitrage();

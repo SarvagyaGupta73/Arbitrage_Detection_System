@@ -65,18 +65,30 @@ int main() {
     // Main event loop
     int fake_cycles = 20; // Inject fake price for 2 seconds
     while (!shutdown_requested.load()) {
+        // FAKE TRADES COMMENTED OUT - RUNNING WITH REAL MARKET DATA ONLY
+        /*
         if (fake_cycles > 0) {
-            double binance_btc = ArbitrageEngine::instance().get_price("BINANCE", "BTCUSDT");
-            std::cout << "[FAKE DEBUG] fake_cycles=" << fake_cycles << ", binance_btc=" << binance_btc << std::endl;
+            double binance_btc = ArbitrageEngine::instance().get_price("BINANCE", "btcusdt");
+            double binance_eth = ArbitrageEngine::instance().get_price("BINANCE", "ethusdt");
+            std::cout << "[FAKE DEBUG] fake_cycles=" << fake_cycles << ", binance_btc=" << binance_btc << ", binance_eth=" << binance_eth << std::endl;
             if (binance_btc > 0) {
-                double fake_bybit_price = binance_btc - 1000.0;
-                ArbitrageEngine::instance().update_price("BYBIT", "BTCUSDT", fake_bybit_price);
-                std::cout << "[FAKE PRICE] Injected BYBIT BTCUSDT: $" << fake_bybit_price << " (BINANCE: $" << binance_btc << ")" << std::endl;
-            } else {
-                std::cout << "[FAKE DEBUG] No BINANCE BTCUSDT price available yet" << std::endl;
+                // Inject fake BYBIT prices with significant spreads
+                double fake_bybit_btc = binance_btc * 0.95; // 5% lower price
+                ArbitrageEngine::instance().update_price("BYBIT", "btcusdt", fake_bybit_btc);
+                std::cout << "[FAKE PRICE] Injected BYBIT BTCUSDT: $" << fake_bybit_btc << " (BINANCE: $" << binance_btc << ") - 5% spread" << std::endl;
+            }
+            if (binance_eth > 0) {
+                // Inject fake BYBIT ETH price with significant spread
+                double fake_bybit_eth = binance_eth * 1.03; // 3% higher price
+                ArbitrageEngine::instance().update_price("BYBIT", "ethusdt", fake_bybit_eth);
+                std::cout << "[FAKE PRICE] Injected BYBIT ETHUSDT: $" << fake_bybit_eth << " (BINANCE: $" << binance_eth << ") - 3% spread" << std::endl;
+            }
+            if (binance_btc == 0 && binance_eth == 0) {
+                std::cout << "[FAKE DEBUG] No BINANCE prices available yet" << std::endl;
             }
             --fake_cycles;
         }
+        */
         // Detect arbitrage and print opportunities every cycle
         ArbitrageEngine::instance().detect_cross_exchange_arbitrage();
         ArbitrageEngine::instance().print_arbitrage_opportunities();
