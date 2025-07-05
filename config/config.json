@@ -1,0 +1,16 @@
+{
+    "binance": {
+        "api_key": "YOUR_BINANCE_API_KEY",
+        "api_secret": "YOUR_BINANCE_API_SECRET"
+    },
+    "bybit": {
+        "api_key": "YOUR_BYBIT_API_KEY",
+        "api_secret": "YOUR_BYBIT_API_SECRET"
+    },
+    "okx": {
+        "api_key": "YOUR_OKX_API_KEY",
+        "api_secret": "YOUR_OKX_API_SECRET"
+    },
+    "pairs": ["BTC/USDT", "ETH/USDT"],
+    "derivatives": ["perpetual", "futures", "options"]
+} 
