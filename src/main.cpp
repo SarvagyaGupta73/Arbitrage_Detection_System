@@ -21,22 +21,6 @@ extern std::atomic<bool> g_shutdown_requested;
 
 using json = nlohmann::json;
 
-// Global flag for graceful shutdown
-static std::atomic<bool> shutdown_requested(false);
-
-// Signal handler for graceful shutdown
-void signal_handler(int signal) {
-    if (signal == SIGINT || signal == SIGTERM) {
-        std::cout << "\n\n[SHUTDOWN] Received termination signal. Shutting down gracefully..." << std::endl;
-        shutdown_requested = true;
-        g_shutdown_requested = true; // Set global shutdown flag for WebSocket clients
-        // Print cross-asset arbitrage summary if running that strategy
-        ArbitrageEngine::instance().print_cross_asset_arbitrage_session_summary();
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        std::exit(0);
-    }
-}
-
 // Enum for arbitrage strategy selection
 enum class ArbitrageStrategy {
     CROSS_EXCHANGE = 1,
@@ -49,6 +33,54 @@ enum class ArbitrageStrategy {
     MULTI_LEG,   // NEW: Multi-leg options arbitrage
     ALL
 };
+
+// Global flag for graceful shutdown
+static std::atomic<bool> shutdown_requested(false);
+static ArbitrageStrategy g_current_strategy = ArbitrageStrategy::CROSS_EXCHANGE;
+
+// Signal handler for graceful shutdown
+void signal_handler(int signal) {
+    if (signal == SIGINT || signal == SIGTERM) {
+        std::cout << "\n\n[SHUTDOWN] Received termination signal. Shutting down gracefully..." << std::endl;
+        shutdown_requested = true;
+        g_shutdown_requested = true; // Set global shutdown flag for WebSocket clients
+        
+        // Print strategy-specific summary based on current strategy
+        switch (g_current_strategy) {
+            case ArbitrageStrategy::CROSS_EXCHANGE:
+                ArbitrageEngine::instance().print_cross_exchange_summary();
+                break;
+            case ArbitrageStrategy::SYNTHETIC:
+                ArbitrageEngine::instance().print_synthetic_arbitrage_session_summary();
+                break;
+            case ArbitrageStrategy::STATISTICAL:
+                ArbitrageEngine::instance().print_statistical_arbitrage_summary();
+                break;
+            case ArbitrageStrategy::FUNDING_RATE:
+                ArbitrageEngine::instance().print_funding_rate_arbitrage_summary();
+                break;
+            case ArbitrageStrategy::BASIS:
+                ArbitrageEngine::instance().print_basis_arbitrage_summary();
+                break;
+            case ArbitrageStrategy::VOLATILITY:
+                ArbitrageEngine::instance().print_volatility_arbitrage_session_summary();
+                break;
+            case ArbitrageStrategy::CROSS_ASSET:
+                ArbitrageEngine::instance().print_cross_asset_arbitrage_session_summary();
+                break;
+            case ArbitrageStrategy::MULTI_LEG:
+                ArbitrageEngine::instance().print_triangular_arbitrage_summary();
+                break;
+            case ArbitrageStrategy::ALL:
+                // For ALL strategy, show general session summary
+                ArbitrageEngine::instance().print_session_summary();
+                break;
+        }
+        
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::exit(0);
+    }
+}
 
 // Helper to print menu and get user choice
 ArbitrageStrategy select_arbitrage_strategy() {
@@ -107,6 +139,7 @@ int main() {
     
     // Select arbitrage strategy
     ArbitrageStrategy selected_strategy = select_arbitrage_strategy();
+    g_current_strategy = selected_strategy; // Set global strategy for signal handler
     std::cout << "[INFO] Selected strategy: ";
     switch (selected_strategy) {
         case ArbitrageStrategy::CROSS_EXCHANGE: std::cout << "Cross-exchange arbitrage"; break;
@@ -145,7 +178,7 @@ int main() {
                 ArbitrageEngine::instance().detect_cross_exchange_arbitrage();
                 break;
             case ArbitrageStrategy::SYNTHETIC:
-                ArbitrageEngine::instance().detect_synthetic_derivatives_arbitrage();
+                ArbitrageEngine::instance().detect_synthetic_perpetual_arbitrage();
                 break;
             case ArbitrageStrategy::STATISTICAL:
                 ArbitrageEngine::instance().detect_statistical_arbitrage();
@@ -209,6 +242,9 @@ int main() {
             ArbitrageEngine::instance().print_cross_asset_arbitrage_summary();
             ArbitrageEngine::instance().print_cross_asset_arbitrage_session_summary();
             break;
+        case ArbitrageStrategy::SYNTHETIC:
+            ArbitrageEngine::instance().print_synthetic_arbitrage_session_summary();
+            break;
         case ArbitrageStrategy::MULTI_LEG:
             ArbitrageEngine::instance().print_triangular_arbitrage_summary();
             ArbitrageEngine::instance().print_cross_asset_arbitrage_summary();
@@ -221,7 +257,7 @@ int main() {
             ArbitrageEngine::instance().print_statistical_arbitrage_summary();
             ArbitrageEngine::instance().print_volatility_arbitrage_summary();
             ArbitrageEngine::instance().print_cross_asset_arbitrage_summary();
-            ArbitrageEngine::instance().print_cross_asset_arbitrage_session_summary();
+            ArbitrageEngine::instance().print_synthetic_arbitrage_session_summary();
             ArbitrageEngine::instance().print_triangular_arbitrage_summary();
             ArbitrageEngine::instance().print_synthetic_asset_arbitrage_summary();
             break;

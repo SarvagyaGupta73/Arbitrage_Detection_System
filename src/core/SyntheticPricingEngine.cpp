@@ -926,8 +926,8 @@ void SyntheticDerivativesEngine::detect_funding_rate_arbitrage() {
                   << "), Max rate: " << (max_rate * 100) << "% (" << max_it->first 
                   << "), Difference: " << (rate_diff * 100) << "%" << std::endl;
         
-        // Check if the difference is significant (0.001% = 0.00001 in decimal)
-        if (rate_diff > 0.00001) { // 0.001% minimum difference for testing
+        // Check if the difference is significant (0.0001% = 0.000001 in decimal)
+        if (rate_diff > 0.000001) { // 0.0001% minimum difference for testing (lowered from 0.001%)
             std::cout << "[SYNTHETIC ENGINE] *** FUNDING RATE ARBITRAGE OPPORTUNITY DETECTED ***" << std::endl;
             std::cout << "[SYNTHETIC ENGINE] " << symbol << " - Long " << min_it->first 
                       << " (funding rate: " << (min_rate * 100) << "%)" << std::endl;

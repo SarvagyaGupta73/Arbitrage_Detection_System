@@ -222,6 +222,7 @@ public:
     void detect_basis_arbitrage();
     void detect_synthetic_derivatives_arbitrage();
     void detect_volatility_arbitrage();  // Volatility arbitrage detection
+    void detect_synthetic_perpetual_arbitrage();
     
     // Multi-Leg Arbitrage Detection
     void detect_triangular_arbitrage();           // A → B → C → A
@@ -296,12 +297,14 @@ public:
     void print_basis_arbitrage_summary();
     void print_statistical_arbitrage_summary();
     void print_volatility_arbitrage_summary();
+    void print_volatility_arbitrage_session_summary();
     
     // Print multi-leg arbitrage summaries
     void print_triangular_arbitrage_summary();
     void print_cross_asset_arbitrage_summary();
     void print_synthetic_asset_arbitrage_summary();
     void print_cross_asset_arbitrage_session_summary();
+    void print_synthetic_arbitrage_session_summary();
     
     // Print volatility arbitrage summaries
     void print_price_correlation_arbitrage_summary();

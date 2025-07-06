@@ -728,119 +728,109 @@ void ArbitrageEngine::run_all_arbitrage_detection() {
     detect_price_correlation_arbitrage();
     detect_synthetic_vs_real_arbitrage();
     
+    // Synthetic Perpetual Arbitrage Detection
+    detect_synthetic_perpetual_arbitrage();
+    
     std::cout << "=== ARBITRAGE DETECTION COMPLETE ===\n" << std::endl;
 }
 
 // Synthetic Derivatives Arbitrage Detection
 void ArbitrageEngine::detect_synthetic_derivatives_arbitrage() {
-    static bool synthetic_initialized = false;
+    std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] Starting detection..." << std::endl;
     
     // Check shutdown flag first
     if (g_shutdown_requested.load()) {
         return;
     }
     
-    // Initialize the synthetic derivatives engine only once
-    auto& synthetic_engine = SyntheticDerivativesEngine::instance();
+    // Simplified synthetic derivatives arbitrage - just analyze funding rate differences directly
+    auto& engine = Engine::instance();
+    std::lock_guard<std::mutex> lock(engine.data_mutex);
     
-    if (!synthetic_initialized) {
-        std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] Initializing synthetic engine..." << std::endl;
-        
-        // Initialize with real market data
-        synthetic_engine.update_from_real_market_data();
-        synthetic_initialized = true;
+    if (engine.mark_fundings.empty()) {
+        std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] No market data received yet." << std::endl;
+        return;
     }
     
-    // Continuous monitoring loop for funding rate arbitrage
-    while (!g_shutdown_requested.load()) {
-        // Check shutdown flag before any operations
-        if (g_shutdown_requested.load()) {
-            return;
-        }
+    std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] Analyzing " << engine.mark_fundings.size() << " instruments..." << std::endl;
+    
+    // Group funding rates by symbol
+    std::map<std::string, std::vector<std::pair<std::string, double>>> symbol_funding_rates;
+    
+    for (const auto& [key, mf] : engine.mark_fundings) {
+        if (g_shutdown_requested.load()) return;
         
-        std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] Updating from real market data..." << std::endl;
+        std::string symbol;
+        std::string exchange;
         
-        // Update synthetic engine with real funding rates and market data
-        synthetic_engine.update_from_real_market_data();
+        // Parse key to extract symbol and exchange
+        std::string key_lc = key;
+        std::transform(key_lc.begin(), key_lc.end(), key_lc.begin(), ::tolower);
         
-        // Detect funding rate arbitrage opportunities
-        synthetic_engine.detect_funding_rate_arbitrage();
-        
-        // Get funding rate signals and convert to arbitrage opportunities
-        auto funding_signals = synthetic_engine.get_funding_rate_signals();
-        
-        if (!funding_signals.empty()) {
-            std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] Found " << funding_signals.size() << " real funding rate arbitrage opportunities!" << std::endl;
-            for (const auto& signal : funding_signals) {
-                if (signal.expected_profit > 0) {
-                    ArbitrageOpportunity opp(
-                        signal.synthetic_id,
-                        "FUNDING_RATE_LONG",
-                        "FUNDING_RATE_SHORT", 
-                        signal.mispricing_amount,
-                        signal.mispricing_amount + signal.expected_profit,
-                        signal.mispricing_percentage,
-                        signal.expected_profit
-                    );
-                    opportunities.push_back(opp);
-                    add_to_session_opportunities(opp);
-                    std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] Real opportunity: " << signal.synthetic_id 
-                              << " - " << signal.mispricing_percentage << "% spread, $" << signal.expected_profit << " profit" << std::endl;
-                }
-            }
+        if (key_lc.find("btc") != std::string::npos) {
+            symbol = "BTC";
+        } else if (key_lc.find("eth") != std::string::npos) {
+            symbol = "ETH";
         } else {
-            std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] No real funding rate arbitrage opportunities found in current market conditions" << std::endl;
-            auto& engine = Engine::instance();
-            std::lock_guard<std::mutex> lock(engine.data_mutex);
-            if (engine.mark_fundings.empty()) {
-                std::cout << "[SYNTHETIC DEBUG] WARNING: No funding rate data received from exchanges yet" << std::endl;
-            } else {
-                std::cout << "[SYNTHETIC DEBUG] Received funding rate data for " << engine.mark_fundings.size() << " instruments" << std::endl;
-                for (const auto& [key, mf] : engine.mark_fundings) {
-                    std::cout << "[SYNTHETIC DEBUG] " << key << " - Funding: " << (mf.funding_rate * 100) 
-                              << "%, Mark: " << mf.mark_price << ", Index: " << mf.index_price << std::endl;
-                }
-            }
+            continue;
         }
-        // Print all funding rate differences for debugging
-        auto& engine = Engine::instance();
-        std::lock_guard<std::mutex> lock(engine.data_mutex);
-        std::cout << "[SYNTHETIC DEBUG] All funding rate differences:" << std::endl;
-        std::map<std::string, std::vector<std::pair<std::string, double>>> symbol_funding_rates;
-        for (const auto& [key, mf] : engine.mark_fundings) {
-            std::string exchange, symbol;
-            size_t colon_pos = key.find(':');
-            if (colon_pos != std::string::npos) {
-                exchange = key.substr(0, colon_pos);
-                symbol = key.substr(colon_pos + 1);
-            } else {
-                size_t first_underscore = key.find('_');
-                if (first_underscore != std::string::npos) {
-                    size_t second_underscore = key.find('_', first_underscore + 1);
-                    if (second_underscore != std::string::npos) {
-                        exchange = key.substr(0, second_underscore);
-                        symbol = key.substr(second_underscore + 1);
-                    } else {
-                        continue;
-                    }
-                } else {
-                    continue;
-                }
-            }
-            std::transform(symbol.begin(), symbol.end(), symbol.begin(), ::toupper);
+        
+        if (key_lc.find("binance") != std::string::npos) {
+            exchange = "BINANCE";
+        } else if (key_lc.find("bybit") != std::string::npos) {
+            exchange = "BYBIT";
+        } else if (key_lc.find("okx") != std::string::npos) {
+            exchange = "OKX";
+        } else {
+            continue;
+        }
+        
+        if (mf.funding_rate != 0.0) {
             symbol_funding_rates[symbol].push_back({exchange, mf.funding_rate});
         }
-        for (const auto& [symbol, vec] : symbol_funding_rates) {
-            if (vec.size() < 2) continue;
-            for (size_t i = 0; i < vec.size(); ++i) {
-                for (size_t j = i + 1; j < vec.size(); ++j) {
-                    double diff = std::abs(vec[i].second - vec[j].second);
-                    std::cout << "[SYNTHETIC DEBUG] " << symbol << ": " << vec[i].first << " vs " << vec[j].first << " = " << (diff * 100) << "%" << std::endl;
-                }
-            }
-        }
-        std::this_thread::sleep_for(std::chrono::seconds(5));
     }
+    
+    // Check for funding rate arbitrage opportunities
+    for (const auto& [symbol, rates] : symbol_funding_rates) {
+        if (g_shutdown_requested.load()) return;
+        
+        if (rates.size() < 2) continue;
+        
+        // Find min and max funding rates
+        auto min_it = std::min_element(rates.begin(), rates.end(), 
+            [](const auto& a, const auto& b) { return a.second < b.second; });
+        auto max_it = std::max_element(rates.begin(), rates.end(), 
+            [](const auto& a, const auto& b) { return a.second < b.second; });
+        
+        double min_rate = min_it->second;
+        double max_rate = max_it->second;
+        double rate_diff = max_rate - min_rate;
+        
+        if (rate_diff > 0.000001) { // 0.0001% minimum difference
+            std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] *** FUNDING RATE ARBITRAGE OPPORTUNITY ***" << std::endl;
+            std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] " << symbol << " - Long " << min_it->first 
+                      << " (funding rate: " << (min_rate * 100) << "%)" << std::endl;
+            std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] " << symbol << " - Short " << max_it->first 
+                      << " (funding rate: " << (max_rate * 100) << "%)" << std::endl;
+            std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] Expected profit per 8h: " << (rate_diff * 100) << "%" << std::endl;
+            
+            // Create arbitrage opportunity
+            double base_price = 100000.0; // Use a base price for calculation
+            ArbitrageOpportunity opp(
+                symbol + "-SYNTHETIC-FUNDING-ARB",
+                min_it->first + "-LONG",
+                max_it->first + "-SHORT",
+                base_price,
+                base_price * (1 + rate_diff),
+                rate_diff * 100,
+                rate_diff * 100000 // $100k position
+            );
+            opportunities.push_back(opp);
+            add_to_session_opportunities(opp);
+        }
+    }
+    
+    std::cout << "[SYNTHETIC DERIVATIVES ARBITRAGE] Detection complete." << std::endl;
 }
 
 void ArbitrageEngine::print_cross_exchange_summary() {
@@ -1116,6 +1106,11 @@ std::vector<OptionsContract> ArbitrageEngine::create_synthetic_options_data(cons
 }
 
 void ArbitrageEngine::detect_volatility_arbitrage() {
+    // Check shutdown flag first
+    if (g_shutdown_requested.load()) {
+        return;
+    }
+    
     // Cleaner output - removed verbose debug
     
     std::lock_guard<std::mutex> vol_lock(volatility_mutex);
@@ -1136,7 +1131,16 @@ void ArbitrageEngine::detect_volatility_arbitrage() {
     
     // Check each exchange:symbol combination
     for (const auto& exchange : exchanges) {
+        // Check shutdown flag periodically
+        if (g_shutdown_requested.load()) {
+            return;
+        }
+        
         for (const auto& symbol : symbols) {
+            // Check shutdown flag more frequently
+            if (g_shutdown_requested.load()) {
+                return;
+            }
             std::string key = exchange + ":" + symbol;
             
             auto it = price_history.find(key);
@@ -1157,12 +1161,14 @@ void ArbitrageEngine::detect_volatility_arbitrage() {
             
             // Get real options data from Engine
             std::vector<OptionsContract> options;
-            std::lock_guard<std::mutex> lock(Engine::instance().data_mutex);
-            
-            // Look for real options data for this symbol
-            for (const auto& [option_key, option_data] : Engine::instance().options_data) {
-                if (option_data.symbol == symbol) { // Use symbol without exchange prefix
-                    options.push_back(option_data);
+            {
+                std::lock_guard<std::mutex> lock(Engine::instance().data_mutex);
+                
+                // Look for real options data for this symbol
+                for (const auto& [option_key, option_data] : Engine::instance().options_data) {
+                    if (option_data.symbol == symbol) { // Use symbol without exchange prefix
+                        options.push_back(option_data);
+                    }
                 }
             }
             
@@ -1172,6 +1178,11 @@ void ArbitrageEngine::detect_volatility_arbitrage() {
             }
             
             for (const auto& option : options) {
+                // Check shutdown flag in inner loop
+                if (g_shutdown_requested.load()) {
+                    return;
+                }
+                
                 double implied_vol = option.implied_volatility;
                 double vol_spread = std::abs(implied_vol - realized_vol);
                 
@@ -2213,4 +2224,260 @@ void ArbitrageEngine::print_cross_asset_arbitrage_session_summary() {
         if (i < cross_asset_opportunities.size() - 1) std::cout << std::endl;
     }
     std::cout << "====================================================================\n" << std::endl;
-} 
+}
+
+// Synthetic Perpetual Arbitrage Detection
+void ArbitrageEngine::detect_synthetic_perpetual_arbitrage() {
+    std::cout << "[SYNTHETIC PERPETUAL ARBITRAGE] Starting detection..." << std::endl;
+    if (g_shutdown_requested.load()) return;
+
+    auto& engine = Engine::instance();
+    std::lock_guard<std::mutex> lock(engine.data_mutex);
+    
+    if (engine.mark_fundings.empty()) {
+        std::cout << "[SYNTHETIC PERPETUAL ARBITRAGE] No market data received yet." << std::endl;
+        return;
+    }
+    
+    std::cout << "[SYNTHETIC PERP DEBUG] Processing " << engine.mark_fundings.size() << " mark_fundings entries..." << std::endl;
+    
+    // Extract spot prices and perpetual data
+    std::map<std::string, double> spot_prices;
+    std::map<std::string, std::vector<std::pair<std::string, std::pair<double, double>>>> perp_data; // symbol -> [(exchange, (price, funding_rate))]
+    
+    for (const auto& [key, mf] : engine.mark_fundings) {
+        std::cout << "[SYNTHETIC PERP DEBUG] Processing key: " << key << " - Mark: " << mf.mark_price << ", Funding: " << (mf.funding_rate * 100) << "%" << std::endl;
+        
+        std::string key_lc = key;
+        std::transform(key_lc.begin(), key_lc.end(), key_lc.begin(), ::tolower);
+        
+        std::string symbol;
+        if (key_lc.find("btc") != std::string::npos) {
+            symbol = "BTC";
+        } else if (key_lc.find("eth") != std::string::npos) {
+            symbol = "ETH";
+        } else {
+            continue;
+        }
+        
+        std::string exchange;
+        if (key_lc.find("binance") != std::string::npos) {
+            exchange = "BINANCE";
+        } else if (key_lc.find("bybit") != std::string::npos) {
+            exchange = "BYBIT";
+        } else if (key_lc.find("okx") != std::string::npos) {
+            exchange = "OKX";
+        } else {
+            exchange = "UNKNOWN";
+        }
+        
+        // Check if this is a perpetual (has funding rate > 0)
+        if (mf.funding_rate > 0.0) {
+            perp_data[symbol].push_back({exchange, {mf.mark_price, mf.funding_rate}});
+            std::cout << "[SYNTHETIC PERP DEBUG] Added perp data: " << symbol << " on " << exchange << " - Price: $" << mf.mark_price << ", Funding: " << (mf.funding_rate * 100) << "%" << std::endl;
+        } else {
+            // This is spot data
+            spot_prices[symbol] = mf.mark_price;
+            std::cout << "[SYNTHETIC PERP DEBUG] Added spot data: " << symbol << " - Price: $" << mf.mark_price << std::endl;
+        }
+    }
+    
+    // Also get spot prices from orderbooks
+    for (const auto& [key, ob] : engine.orderbooks) {
+        std::string symbol;
+        if (key.find("btcusdt") != std::string::npos || key.find("BTC") != std::string::npos) {
+            symbol = "BTC";
+        } else if (key.find("ethusdt") != std::string::npos || key.find("ETH") != std::string::npos) {
+            symbol = "ETH";
+        } else {
+            continue;
+        }
+        
+        if (!ob.bids.empty() && !ob.asks.empty()) {
+            double mid_price = (ob.bids[0].first + ob.asks[0].first) / 2.0;
+            spot_prices[symbol] = mid_price;
+            std::cout << "[SYNTHETIC PERP DEBUG] Added orderbook spot: " << symbol << " - Price: $" << mid_price << std::endl;
+        }
+    }
+    
+    std::cout << "[SYNTHETIC PERP DEBUG] Found " << spot_prices.size() << " spot prices and " << perp_data.size() << " perpetual symbols" << std::endl;
+    
+    // Parameters for synthetic perpetual construction
+    const double funding_periods_per_day = 3.0; // 8h funding periods
+    const double holding_days = 1.0; // 1 day holding period
+    const double min_spread_threshold = 0.0001; // 0.01% minimum spread
+    const double max_spread_threshold = 0.05; // 5% maximum spread (filter out unrealistic spreads)
+    
+    // For each symbol, construct synthetic perpetual and compare to real perpetual
+    for (const auto& [symbol, spot_price] : spot_prices) {
+        if (perp_data.find(symbol) == perp_data.end()) {
+            std::cout << "[SYNTHETIC PERP DEBUG] No perpetual data for " << symbol << std::endl;
+            continue;
+        }
+        
+        std::cout << "[SYNTHETIC PERP DEBUG] Analyzing " << symbol << " - Spot: $" << spot_price << std::endl;
+        
+        for (const auto& [exchange, perp_info] : perp_data[symbol]) {
+            double real_perp_price = perp_info.first;
+            double funding_rate = perp_info.second;
+            
+            // Validate data - skip if prices are invalid
+            if (real_perp_price <= 0.0 || spot_price <= 0.0) {
+                std::cout << "[SYNTHETIC PERP DEBUG] Skipping " << symbol << " on " << exchange << " - invalid prices (real_perp: $" << real_perp_price << ", spot: $" << spot_price << ")" << std::endl;
+                continue;
+            }
+            
+            // Construct synthetic perpetual: spot + expected funding over holding period
+            double expected_funding = funding_rate * funding_periods_per_day * holding_days * spot_price;
+            double synthetic_perp_price = spot_price + expected_funding;
+            
+            // Calculate spread between real and synthetic perpetual
+            double spread = (real_perp_price - synthetic_perp_price) / synthetic_perp_price;
+            
+            std::cout << "[SYNTHETIC PERP DEBUG] " << symbol << " on " << exchange << ":" << std::endl;
+            std::cout << "  Real perp: $" << real_perp_price << std::endl;
+            std::cout << "  Synthetic perp: $" << synthetic_perp_price << " (spot $" << spot_price << " + funding $" << expected_funding << ")" << std::endl;
+            std::cout << "  Funding rate: " << (funding_rate * 100) << "%" << std::endl;
+            std::cout << "  Spread: " << (spread * 100) << "%" << std::endl;
+            
+            if (std::abs(spread) > min_spread_threshold && std::abs(spread) < max_spread_threshold) {
+                std::cout << "*** SYNTHETIC PERPETUAL ARBITRAGE DETECTED! ***" << std::endl;
+                std::cout << "  [SYMBOL] " << symbol << std::endl;
+                std::cout << "  [EXCHANGE] " << exchange << std::endl;
+                std::cout << "  [SPOT PRICE] $" << spot_price << std::endl;
+                std::cout << "  [REAL PERP] $" << real_perp_price << std::endl;
+                std::cout << "  [SYNTHETIC PERP] $" << synthetic_perp_price << " (spot + $" << expected_funding << " funding)" << std::endl;
+                std::cout << "  [FUNDING RATE] " << (funding_rate * 100) << "%" << std::endl;
+                std::cout << "  [SPREAD] " << (spread * 100) << "%" << std::endl;
+                
+                if (spread > 0) {
+                    std::cout << "  [ACTION] Sell real perp @ $" << real_perp_price << ", buy synthetic (spot + funding) @ $" << synthetic_perp_price << std::endl;
+                    std::cout << "  [STRATEGY] Long spot + short perp = synthetic short" << std::endl;
+                } else {
+                    std::cout << "  [ACTION] Buy real perp @ $" << real_perp_price << ", sell synthetic (spot + funding) @ $" << synthetic_perp_price << std::endl;
+                    std::cout << "  [STRATEGY] Short spot + long perp = synthetic long" << std::endl;
+                }
+                std::cout << "---" << std::endl;
+                
+                // Create arbitrage opportunity
+                std::string opp_symbol = symbol + "-SYNTHETIC-PERP-ARB";
+                // More realistic profit calculation: spread * position_size
+                double position_size = 10000.0; // $10k position size
+                double profit = std::abs(spread) * position_size;
+                
+                ArbitrageOpportunity opp(
+                    opp_symbol,
+                    exchange + "(real perp)",
+                    exchange + "(synthetic perp)",
+                    real_perp_price,
+                    synthetic_perp_price,
+                    std::abs(spread) * 100,
+                    profit
+                );
+                
+                opportunities.push_back(opp);
+                add_to_session_opportunities(opp);
+            } else {
+                std::cout << "  [NO ARBITRAGE] Spread " << (spread * 100) << "% below threshold " << (min_spread_threshold * 100) << "%" << std::endl;
+            }
+        }
+    }
+    
+    std::cout << "[SYNTHETIC PERPETUAL ARBITRAGE] Detection complete." << std::endl;
+}
+
+void ArbitrageEngine::print_synthetic_arbitrage_session_summary() {
+    std::lock_guard<std::mutex> lock(session_mutex);
+    std::cout << "\n================ SYNTHETIC ARBITRAGE SESSION SUMMARY ================\n";
+    
+    // Count synthetic arbitrage opportunities
+    int synthetic_count = 0;
+    double total_profit = 0.0;
+    
+    for (const auto& opp : session_opportunities) {
+        if (opp.symbol.find("SYNTHETIC-PERP-ARB") != std::string::npos) {
+            synthetic_count++;
+            total_profit += opp.potential_profit;
+        }
+    }
+    
+    if (synthetic_count == 0) {
+        std::cout << "❌ No synthetic arbitrage opportunities found in this session." << std::endl;
+        std::cout << "====================================================================\n";
+        return;
+    }
+    
+    std::cout << "✅ Found " << synthetic_count << " synthetic arbitrage opportunity(ies):\n\n";
+    
+    int opp_num = 1;
+    for (const auto& opp : session_opportunities) {
+        if (opp.symbol.find("SYNTHETIC-PERP-ARB") != std::string::npos) {
+            std::cout << "🔸 OPPORTUNITY #" << opp_num << std::endl;
+            std::cout << "   Symbol: " << opp.symbol << std::endl;
+            std::cout << "   Buy:  " << opp.buy_exchange << " @ $" << std::fixed << std::setprecision(2) << opp.buy_price << std::endl;
+            std::cout << "   Sell: " << opp.sell_exchange << " @ $" << std::fixed << std::setprecision(2) << opp.sell_price << std::endl;
+            std::cout << "   Spread: " << std::fixed << std::setprecision(3) << opp.spread_percentage << "%" << std::endl;
+            std::cout << "   Profit: $" << std::fixed << std::setprecision(2) << opp.potential_profit << std::endl;
+            std::cout << "   Timestamp: " << std::fixed << std::setprecision(2) << opp.timestamp << std::endl;
+            if (opp_num < synthetic_count) std::cout << "---" << std::endl;
+            opp_num++;
+        }
+    }
+    
+    std::cout << "\n💰 Total Synthetic Arbitrage Profit: $" << std::fixed << std::setprecision(2) << total_profit << std::endl;
+    std::cout << "====================================================================\n" << std::endl;
+}
+
+void ArbitrageEngine::print_volatility_arbitrage_session_summary() {
+    std::lock_guard<std::mutex> lock(session_mutex);
+    std::cout << "\n================ VOLATILITY ARBITRAGE SESSION SUMMARY ================\n";
+    
+    // Count volatility arbitrage opportunities
+    int volatility_count = 0;
+    double total_profit = 0.0;
+    
+    for (const auto& opp : session_opportunities) {
+        if (opp.symbol.find("-VOL-ARB") != std::string::npos) {
+            volatility_count++;
+            total_profit += opp.potential_profit;
+        }
+    }
+    
+    if (volatility_count == 0) {
+        std::cout << "❌ No volatility arbitrage opportunities found in this session." << std::endl;
+        std::cout << "============================================================\n" << std::endl;
+        return;
+    }
+    
+    std::cout << "✅ Found " << volatility_count << " volatility arbitrage opportunities in this session!" << std::endl;
+    std::cout << "💰 Total Volatility Arbitrage Profit: $" << std::fixed << std::setprecision(2) << total_profit << std::endl;
+    std::cout << "\n📊 Session Details:" << std::endl;
+    
+    // Group by symbol for cleaner display
+    std::map<std::string, std::vector<ArbitrageOpportunity>> grouped_opps;
+    for (const auto& opp : session_opportunities) {
+        if (opp.symbol.find("-VOL-ARB") != std::string::npos) {
+            grouped_opps[opp.symbol].push_back(opp);
+        }
+    }
+    
+    for (const auto& [symbol, opportunities] : grouped_opps) {
+        std::cout << "\n🔸 " << symbol << " - " << opportunities.size() << " opportunity(ies):" << std::endl;
+        
+        // Show first 3 opportunities for each symbol
+        for (size_t i = 0; i < std::min(size_t(3), opportunities.size()); ++i) {
+            const auto& opp = opportunities[i];
+            std::cout << "   " << (i + 1) << ". Buy: " << opp.buy_exchange << " @ $" << std::fixed << std::setprecision(2) << opp.buy_price
+                      << " | Sell: " << opp.sell_exchange << " @ $" << std::fixed << std::setprecision(2) << opp.sell_price
+                      << " | Spread: " << std::fixed << std::setprecision(3) << opp.spread_percentage << "%"
+                      << " | Profit: $" << std::fixed << std::setprecision(2) << opp.potential_profit
+                      << " | Time: " << std::fixed << std::setprecision(2) << opp.timestamp << std::endl;
+        }
+        
+        if (opportunities.size() > 3) {
+            std::cout << "   ... and " << (opportunities.size() - 3) << " more opportunities" << std::endl;
+        }
+    }
+    
+    std::cout << "\n============================================================\n" << std::endl;
+}
