@@ -11,8 +11,12 @@ public:
     using MessageHandler = std::function<void(const std::string&)>;
     // New constructor for multi-stream
     BinanceWSClient(const std::vector<std::string>& streams, MessageHandler handler);
+    // Multi-stream constructor for futures
+    BinanceWSClient(const std::vector<std::string>& streams, MessageHandler handler, bool is_futures);
     // Helper to build the multiplexed stream URI
     static std::string get_stream_uri(const std::vector<std::string>& streams);
+    // Helper to build the futures multiplexed stream URI
+    static std::string get_futures_stream_uri(const std::vector<std::string>& streams);
     BinanceWSClient(const std::string& uri, MessageHandler handler); // keep old for compatibility
     void run();
 private:

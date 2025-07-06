@@ -5,6 +5,9 @@
 #include <boost/asio/ssl/context.hpp>
 #include <json.hpp>
 
+// External global shutdown flag
+extern std::atomic<bool> g_shutdown_requested;
+
 using json = nlohmann::json;
 
 OKXWSClient::OKXWSClient(const std::string& uri, MessageHandler handler, const std::vector<std::string>& subscribe_args)
@@ -36,9 +39,21 @@ void OKXWSClient::run() {
     }
     connection_hdl = con->get_handle();
     ws_client.connect(con);
-    // std::cout << "[OKXWSClient] Starting ws_client.run()" << std::endl;
-    ws_client.run();
-    // std::cout << "[OKXWSClient] ws_client.run() exited" << std::endl;
+    
+    // Run with shutdown check
+    while (!g_shutdown_requested) {
+        ws_client.poll(); // Non-blocking poll instead of blocking run
+        std::this_thread::sleep_for(std::chrono::milliseconds(1)); // Small delay
+    }
+    
+    // Close connection on shutdown
+    try {
+        if (connection_hdl.lock()) {
+            ws_client.close(connection_hdl, websocketpp::close::status::normal, "Shutdown");
+        }
+    } catch (const std::exception& e) {
+        std::cout << "[OKX] Warning: Exception during shutdown: " << e.what() << std::endl;
+    }
 }
 
 void OKXWSClient::on_message(websocketpp::connection_hdl, client::message_ptr msg) {

@@ -5,6 +5,9 @@
 #include <boost/asio/ssl/context.hpp>
 #include <json.hpp>
 
+// External global shutdown flag
+extern std::atomic<bool> g_shutdown_requested;
+
 using json = nlohmann::json;
 
 BybitWSClient::BybitWSClient(const std::string& uri, MessageHandler handler, const std::vector<std::string>& subscribe_args)
@@ -30,10 +33,25 @@ void BybitWSClient::run() {
     }
     connection_hdl = con->get_handle();
     ws_client.connect(con);
-    ws_client.run();
+    
+    // Run with shutdown check
+    while (!g_shutdown_requested) {
+        ws_client.poll(); // Non-blocking poll instead of blocking run
+        std::this_thread::sleep_for(std::chrono::milliseconds(1)); // Very small delay for faster shutdown response
+    }
+    
+    // Close connection on shutdown
+    try {
+        if (connection_hdl.lock()) {
+            ws_client.close(connection_hdl, websocketpp::close::status::normal, "Shutdown");
+        }
+    } catch (const std::exception& e) {
+        std::cout << "[BYBIT] Warning: Exception during shutdown: " << e.what() << std::endl;
+    }
 }
 
 void BybitWSClient::on_message(websocketpp::connection_hdl, client::message_ptr msg) {
+    std::cout << "[BYBIT WS DEBUG] Received message: " << msg->get_payload().substr(0, 200) << "..." << std::endl;
     if (message_handler) message_handler(msg->get_payload());
 }
 

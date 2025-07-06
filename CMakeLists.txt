@@ -33,10 +33,13 @@ list(APPEND SOURCES src/exchanges/handlers/OKXHandlers.cpp)
 list(APPEND SOURCES src/exchanges/routers/OKXRouter.cpp)
 # Add OKX futures router
 list(APPEND SOURCES src/exchanges/routers/OKXFuturesRouter.cpp)
+
 # Add ExchangeManager
 list(APPEND SOURCES src/exchanges/ExchangeManager.cpp)
 # Add ArbitrageEngine
 list(APPEND SOURCES src/core/ArbitrageEngine.cpp)
+# Add SyntheticPricingEngine
+list(APPEND SOURCES src/core/SyntheticPricingEngine.cpp)
 
 # Find OpenSSL
 find_package(OpenSSL REQUIRED)

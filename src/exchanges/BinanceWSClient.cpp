@@ -4,6 +4,9 @@
 #include <websocketpp/client.hpp>
 #include <boost/asio/ssl/context.hpp>
 #include <json.hpp>
+#include <atomic>
+#include <thread>
+#include <chrono>
 
 using json = nlohmann::json;
 
@@ -22,12 +25,40 @@ void BinanceWSClient::run() {
     websocketpp::lib::error_code ec;
     auto con = ws_client.get_connection(uri, ec);
     if (ec) {
-        std::cout << "Could not create connection: " << ec.message() << std::endl;
+        std::cout << "[BINANCE WS] Could not create connection: " << ec.message() << std::endl;
         return;
     }
+    
+    // Add connection event handlers for better debugging
+    con->set_open_handler([](websocketpp::connection_hdl hdl) {
+        std::cout << "[BINANCE WS] Connection opened successfully" << std::endl;
+    });
+    
+    con->set_fail_handler([](websocketpp::connection_hdl hdl) {
+        std::cout << "[BINANCE WS] Connection failed" << std::endl;
+    });
+    
+    con->set_close_handler([](websocketpp::connection_hdl hdl) {
+        std::cout << "[BINANCE WS] Connection closed" << std::endl;
+    });
+    
     connection_hdl = con->get_handle();
+    
+    std::cout << "[BINANCE WS] Attempting to connect to: " << uri << std::endl;
     ws_client.connect(con);
-    ws_client.run();
+    
+    extern std::atomic<bool> g_shutdown_requested;
+    while (!g_shutdown_requested) {
+        ws_client.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    try {
+        if (connection_hdl.lock()) {
+            ws_client.close(connection_hdl, websocketpp::close::status::normal, "Shutdown");
+        }
+    } catch (const std::exception& e) {
+        std::cout << "[BINANCE] Warning: Exception during shutdown: " << e.what() << std::endl;
+    }
 }
 
 void BinanceWSClient::on_message(websocketpp::connection_hdl, client::message_ptr msg) {
@@ -60,6 +91,21 @@ std::string BinanceWSClient::get_stream_uri(const std::vector<std::string>& stre
     return uri;
 }
 
+// Helper to build the futures multiplexed stream URI
+std::string BinanceWSClient::get_futures_stream_uri(const std::vector<std::string>& streams) {
+    std::string uri = "wss://fstream.binance.com/stream?streams=";
+    for (size_t i = 0; i < streams.size(); ++i) {
+        uri += streams[i];
+        if (i + 1 < streams.size()) uri += "/";
+    }
+    std::cout << "[BINANCE FUTURES] Built futures URI: " << uri << std::endl;
+    return uri;
+}
+
 // Multi-stream constructor
 BinanceWSClient::BinanceWSClient(const std::vector<std::string>& streams, MessageHandler handler)
     : BinanceWSClient(get_stream_uri(streams), handler) {} 
+
+// Multi-stream constructor for futures
+BinanceWSClient::BinanceWSClient(const std::vector<std::string>& streams, MessageHandler handler, bool is_futures)
+    : BinanceWSClient(is_futures ? get_futures_stream_uri(streams) : get_stream_uri(streams), handler) {} 

@@ -108,24 +108,41 @@ void handle_okx_ticker(const std::string& payload, const std::string& symbol) {
 }
 
 void handle_okx_mark_funding(const std::string& payload, const std::string& symbol) {
+    std::cout << "[OKX HANDLER DEBUG] handle_okx_mark_funding called for symbol: " << symbol << std::endl;
     try {
         auto j = json::parse(payload);
         if (!j.contains("arg") || !j.contains("data") || !j["data"].is_array() || j["data"].empty()) return;
         const auto& mdata = j["data"][0];
+        
+        // Only process funding rates for futures symbols
+        bool is_futures = (symbol.find("swap") != std::string::npos || symbol.find("25") != std::string::npos);
+        
         MarkFunding mf;
         if (mdata.contains("markPx")) mf.mark_price = std::stod(mdata["markPx"].get<std::string>());
         if (mdata.contains("idxPx")) mf.index_price = std::stod(mdata["idxPx"].get<std::string>());
-        if (mdata.contains("fundingRate")) mf.funding_rate = std::stod(mdata["fundingRate"].get<std::string>());
-        if (mdata.contains("fundingTime")) mf.next_funding_time = std::stoull(mdata["fundingTime"].get<std::string>());
-        std::lock_guard<std::mutex> lock(Engine::instance().data_mutex);
-        Engine::instance().mark_fundings["okx:" + symbol] = mf;
         
-        // Print futures-specific data
-        std::string data_type = (symbol.find("-swap") != std::string::npos || symbol.find("-25") != std::string::npos) ? "FUTURES" : "SPOT";
-        std::cout << "[OKX " << data_type << " MARK/FUNDING] " << symbol 
-                  << " - Mark: " << mf.mark_price 
-                  << ", Index: " << mf.index_price 
-                  << ", Funding: " << (mf.funding_rate * 100) << "%" << std::endl;
+        // Only set funding rate for futures symbols
+        if (is_futures && mdata.contains("fundingRate")) {
+            mf.funding_rate = std::stod(mdata["fundingRate"].get<std::string>());
+        } else if (is_futures) {
+            // For futures without funding rate, use default
+            mf.funding_rate = 0.0001; // Default 0.01%
+        }
+        
+        if (mdata.contains("fundingTime")) mf.next_funding_time = std::stoull(mdata["fundingTime"].get<std::string>());
+        
+        std::lock_guard<std::mutex> lock(Engine::instance().data_mutex);
+        std::string key = "okx:" + symbol;
+        Engine::instance().mark_fundings[key] = mf;
+        
+        // Only print for futures symbols
+        if (is_futures) {
+            std::cout << "[OKX FUTURES MARK/FUNDING] " << symbol 
+                      << " - Mark: " << mf.mark_price 
+                      << ", Index: " << mf.index_price 
+                  << ", Funding: " << std::fixed << std::setprecision(8) << (mf.funding_rate * 100) << "% (raw: " << std::fixed << std::setprecision(8) << mf.funding_rate << ")" 
+                  << " - Stored with key: " << key << std::endl;
+        }
     } catch (const std::exception& e) {
         std::cout << "[OKX ERROR] Exception in handle_okx_mark_funding for " << symbol << ": " << e.what() << std::endl;
     } catch (...) {

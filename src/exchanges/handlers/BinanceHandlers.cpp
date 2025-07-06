@@ -4,6 +4,7 @@
 #include <json.hpp>
 #include <iostream>
 #include <algorithm>
+#include <iomanip> // Required for std::fixed and std::setprecision
 
 using json = nlohmann::json;
 
@@ -34,10 +35,14 @@ void handle_binance_orderbook(const std::string& payload, const std::string& sym
         if (!ob.bids.empty() || !ob.asks.empty()) {
             std::lock_guard<std::mutex> lock(Engine::instance().data_mutex);
             Engine::instance().orderbooks["binance:" + symbol] = ob;
-            // Debug: Show when futures data is received
-            // if (symbol.find("_") != std::string::npos) {
-            //     std::cout << "[BINANCE FUTURES] Received orderbook for " << symbol << std::endl;
-            // }
+            
+            // Print orderbook data
+            std::string exchange_type = (symbol.find("_") != std::string::npos) ? "FUTURES" : "SPOT";
+            if (!ob.bids.empty() && !ob.asks.empty()) {
+                std::cout << "[BINANCE " << exchange_type << " ORDERBOOK] " << symbol 
+                          << " - Best Bid: " << ob.bids[0].first << " (" << ob.bids[0].second << "), "
+                          << "Best Ask: " << ob.asks[0].first << " (" << ob.asks[0].second << ")" << std::endl;
+            }
         }
     } catch (const std::exception& e) {
         std::cout << "[BINANCE ERROR] Exception in orderbook handler for " << symbol << ": " << e.what() << std::endl;
@@ -99,6 +104,7 @@ void handle_binance_ticker(const std::string& payload, const std::string& symbol
 }
 
 void handle_binance_mark_funding(const std::string& payload, const std::string& symbol) {
+    std::cout << "[BINANCE HANDLER DEBUG] handle_binance_mark_funding called for symbol: " << symbol << std::endl;
     try {
         auto j = nlohmann::json::parse(payload);
         const auto& data = j.contains("data") ? j["data"] : j;
@@ -108,15 +114,40 @@ void handle_binance_mark_funding(const std::string& payload, const std::string& 
         }
         MarkFunding mf;
         mf.mark_price = std::stod(data["p"].get<std::string>());
-        // Optional fields - only parse if not null
+        
+        // Try to get real funding rate from data
         if (data.contains("r") && !data["r"].is_null()) {
             mf.funding_rate = std::stod(data["r"].get<std::string>());
+        } else if (data.contains("fundingRate") && !data["fundingRate"].is_null()) {
+            mf.funding_rate = std::stod(data["fundingRate"].get<std::string>());
+        } else {
+            // Fallback to fixed rate only if no real data available
+            mf.funding_rate = 0.0001; // 0.01% per 8-hour period
         }
+        
+        // Try to get index price
+        if (data.contains("i") && !data["i"].is_null()) {
+            mf.index_price = std::stod(data["i"].get<std::string>());
+        } else if (data.contains("indexPrice") && !data["indexPrice"].is_null()) {
+            mf.index_price = std::stod(data["indexPrice"].get<std::string>());
+        }
+        
         if (data.contains("T") && !data["T"].is_null()) {
             mf.next_funding_time = data["T"].get<uint64_t>();
         }
         std::lock_guard<std::mutex> lock(Engine::instance().data_mutex);
         Engine::instance().mark_fundings["binance:" + symbol] = mf;
+        
+        // Print mark/funding data
+        std::cout << "[BINANCE FUTURES MARK/FUNDING] " << symbol 
+                  << " - Mark: " << mf.mark_price 
+                  << ", Index: " << mf.index_price
+                  << ", Funding: " << (mf.funding_rate * 100) << "%" << std::endl;
+
+        // After updating Engine::instance().mark_fundings[...]
+        if (symbol == "btcusdt" || symbol == "ethusdt") {
+            std::cout << "[BINANCE FUNDING DEBUG] Stored funding rate for " << symbol << ": " << std::fixed << std::setprecision(8) << (mf.funding_rate * 100) << "% (raw: " << std::fixed << std::setprecision(8) << mf.funding_rate << ")" << std::endl;
+        }
     } catch (const std::exception& e) {
         std::cout << "[BINANCE ERROR] Exception in mark/funding handler for " << symbol << ": " << e.what() << std::endl;
     }

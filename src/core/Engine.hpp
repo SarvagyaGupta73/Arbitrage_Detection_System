@@ -7,6 +7,7 @@
 #include "data/Trade.hpp"
 #include "data/Ticker.hpp"
 #include "data/MarkFunding.hpp"
+#include "core/ArbitrageEngine.hpp"  // For OptionsContract structure
 
 class Engine {
 public:
@@ -17,6 +18,7 @@ public:
     std::map<std::string, Ticker> tickers;
     std::map<std::string, MarkFunding> mark_fundings;
     std::map<std::string, double> index_prices;
+    std::map<std::string, OptionsContract> options_data;  // Real-time options data
     std::mutex data_mutex;
     
     // Data verification method
@@ -50,6 +52,12 @@ public:
         std::cout << "Index Prices: " << index_prices.size() << " entries" << std::endl;
         for (const auto& [key, price] : index_prices) {
             std::cout << "  " << key << ": " << price << std::endl;
+        }
+        
+        std::cout << "Options Data: " << options_data.size() << " entries" << std::endl;
+        for (const auto& [key, option] : options_data) {
+            std::cout << "  " << key << ": " << option.symbol << " " << (option.is_call ? "CALL" : "PUT")
+                      << " @ $" << option.strike_price << " (IV: " << (option.implied_volatility * 100) << "%)" << std::endl;
         }
         std::cout << "==========================\n" << std::endl;
     }

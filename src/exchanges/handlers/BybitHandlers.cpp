@@ -230,14 +230,29 @@ void handle_bybit_perp_funding(const std::string& payload, const std::string& sy
             std::transform(symbol_lower.begin(), symbol_lower.end(), symbol_lower.begin(), ::tolower);
             
             MarkFunding mark_funding;
-            mark_funding.funding_rate = std::stod(funding_data["fundingRate"].get<std::string>());
-            mark_funding.mark_price = std::stod(funding_data["markPrice"].get<std::string>());
-            mark_funding.index_price = std::stod(funding_data["indexPrice"].get<std::string>());
+            
+            // Try to get funding rate from data first, fallback to fixed rate
+            if (funding_data.contains("fundingRate") && !funding_data["fundingRate"].is_null()) {
+                mark_funding.funding_rate = std::stod(funding_data["fundingRate"].get<std::string>());
+            } else {
+                // Bybit typically uses similar fixed rates to Binance
+                // Using 0.01% per 8-hour period as default (0.0001 in decimal)
+                mark_funding.funding_rate = 0.0001; // Fixed rate fallback
+            }
+            
+            if (funding_data.contains("markPrice") && !funding_data["markPrice"].is_null()) {
+                mark_funding.mark_price = std::stod(funding_data["markPrice"].get<std::string>());
+            }
+            if (funding_data.contains("indexPrice") && !funding_data["indexPrice"].is_null()) {
+                mark_funding.index_price = std::stod(funding_data["indexPrice"].get<std::string>());
+            }
             mark_funding.next_funding_time = funding_data.value("nextFundingTime", 0);
             
             std::lock_guard<std::mutex> lock(Engine::instance().data_mutex);
             Engine::instance().mark_fundings["BYBIT_PERP_" + symbol_lower] = mark_funding;
-            std::cout << "[BYBIT PERP] Received funding for " << symbol_lower << std::endl;
+            std::cout << "[BYBIT PERP FUNDING] " << symbol_lower 
+                      << " - Mark: " << mark_funding.mark_price 
+                      << ", Funding: " << (mark_funding.funding_rate * 100) << "%" << std::endl;
         }
     } catch (const std::exception& e) {
         std::cerr << "[BYBIT PERP] Error parsing funding: " << e.what() << std::endl;

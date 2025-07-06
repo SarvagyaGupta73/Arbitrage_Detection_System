@@ -28,7 +28,12 @@ void okx_router(const std::string& payload) {
         }
         else if (channel == "tickers") handle_okx_ticker(payload, symbol);
         else if (channel == "index-tickers") handle_okx_index_price(payload, symbol);
-        else if (channel == "mark-price" || channel == "funding-rate") handle_okx_mark_funding(payload, symbol);
+        else if (channel == "mark-price" || channel == "funding-rate") {
+            // Only process mark/funding for futures symbols
+            if (symbol.find("swap") != std::string::npos || symbol.find("25") != std::string::npos) {
+                handle_okx_mark_funding(payload, symbol);
+            }
+        }
     } catch (const std::exception& e) {
         std::cout << "[OKX ROUTER ERROR] " << e.what() << std::endl;
     }

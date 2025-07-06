@@ -1,5 +1,6 @@
 #include "BybitFuturesHandlers.hpp"
 #include "../../core/Engine.hpp"
+#include "../../data/MarkFunding.hpp"
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <algorithm>
@@ -119,6 +120,21 @@ void handle_bybit_futures_ticker(const std::string& payload, const std::string& 
             std::lock_guard<std::mutex> lock(Engine::instance().data_mutex);
             Engine::instance().tickers["BYBIT_FUTURES_" + symbol_lower] = ticker;
             
+            // Also store mark price and index price in mark_fundings for synthetic arbitrage
+            if (ticker_data.contains("markPrice") && !ticker_data["markPrice"].is_null()) {
+                MarkFunding mf;
+                mf.mark_price = std::stod(ticker_data["markPrice"].get<std::string>());
+                
+                if (ticker_data.contains("indexPrice") && !ticker_data["indexPrice"].is_null()) {
+                    mf.index_price = std::stod(ticker_data["indexPrice"].get<std::string>());
+                }
+                
+                // Use default funding rate for futures (not perpetuals)
+                mf.funding_rate = 0.0001; // Default 0.01%
+                
+                Engine::instance().mark_fundings["BYBIT_FUTURES_" + symbol_lower] = mf;
+            }
+            
             // Enhanced printing for futures data
             std::cout << "[BYBIT FUTURES TICKER] " << symbol_lower;
             if (ticker.last > 0) std::cout << " - Mark Price: " << ticker.last;
@@ -130,5 +146,43 @@ void handle_bybit_futures_ticker(const std::string& payload, const std::string& 
         }
     } catch (const std::exception& e) {
         std::cerr << "[BYBIT FUTURES] Error parsing ticker: " << e.what() << std::endl;
+    }
+}
+
+void handle_bybit_futures_funding(const std::string& payload, const std::string& symbol) {
+    try {
+        json data = json::parse(payload);
+        if (data.contains("data")) {
+            auto& funding_data = data["data"];
+            std::string symbol_lower = symbol;
+            std::transform(symbol_lower.begin(), symbol_lower.end(), symbol_lower.begin(), ::tolower);
+            
+            MarkFunding mark_funding;
+            
+            // Try to get funding rate from data first, fallback to fixed rate
+            if (funding_data.contains("fundingRate") && !funding_data["fundingRate"].is_null()) {
+                mark_funding.funding_rate = std::stod(funding_data["fundingRate"].get<std::string>());
+            } else {
+                // Bybit Futures typically uses similar fixed rates
+                // Using 0.01% per 8-hour period as default (0.0001 in decimal)
+                mark_funding.funding_rate = 0.0001; // Fixed rate fallback
+            }
+            
+            if (funding_data.contains("markPrice") && !funding_data["markPrice"].is_null()) {
+                mark_funding.mark_price = std::stod(funding_data["markPrice"].get<std::string>());
+            }
+            if (funding_data.contains("indexPrice") && !funding_data["indexPrice"].is_null()) {
+                mark_funding.index_price = std::stod(funding_data["indexPrice"].get<std::string>());
+            }
+            mark_funding.next_funding_time = funding_data.value("nextFundingTime", 0);
+            
+            std::lock_guard<std::mutex> lock(Engine::instance().data_mutex);
+            Engine::instance().mark_fundings["BYBIT_FUTURES_" + symbol_lower] = mark_funding;
+            std::cout << "[BYBIT FUTURES FUNDING] " << symbol_lower 
+                      << " - Mark: " << mark_funding.mark_price 
+                      << ", Funding: " << std::fixed << std::setprecision(8) << (mark_funding.funding_rate * 100) << "% (raw: " << std::fixed << std::setprecision(8) << mark_funding.funding_rate << ")" << std::endl;
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "[BYBIT FUTURES] Error parsing funding: " << e.what() << std::endl;
     }
 } 

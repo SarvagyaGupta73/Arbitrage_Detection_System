@@ -54,6 +54,10 @@ void bybit_perp_router(const std::string& payload) {
             } else if (topic.find("tickers") != std::string::npos) {
                 handle_bybit_perp_ticker(payload, symbol);
             } else if (topic.find("funding.rate") != std::string::npos) {
+                std::cout << "[BYBIT FUNDING RATE] Received funding rate data for " << symbol << ": " << payload.substr(0, 200) << "..." << std::endl;
+                handle_bybit_perp_funding(payload, symbol);
+            } else if (topic.find("funding.") != std::string::npos) {
+                std::cout << "[BYBIT FUNDING] Received funding data for " << symbol << ": " << payload.substr(0, 200) << "..." << std::endl;
                 handle_bybit_perp_funding(payload, symbol);
             } else {
                 std::cout << "[BYBIT PERP DEBUG] Unhandled topic: " << topic << std::endl;
