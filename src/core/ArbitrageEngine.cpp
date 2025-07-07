@@ -19,6 +19,7 @@ ArbitrageEngine& ArbitrageEngine::instance() {
 }
 
 void ArbitrageEngine::update_price(const std::string& exchange, const std::string& symbol, double price) {
+    auto start = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(prices_mutex);
     std::string key = exchange + ":" + symbol;
     prices[key] = price;
@@ -31,6 +32,9 @@ void ArbitrageEngine::update_price(const std::string& exchange, const std::strin
             hist.pop_front();
         }
     }
+    auto end = std::chrono::steady_clock::now();
+    Engine::instance().market_update_count++;
+    Engine::instance().record_latency(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
 }
 
 double ArbitrageEngine::get_price(const std::string& exchange, const std::string& symbol) {

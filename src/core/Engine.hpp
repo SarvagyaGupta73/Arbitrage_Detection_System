@@ -8,6 +8,8 @@
 #include "data/Ticker.hpp"
 #include "data/MarkFunding.hpp"
 #include "core/ArbitrageEngine.hpp"  // For OptionsContract structure
+#include <atomic>
+#include <chrono>
 
 class Engine {
 public:
@@ -20,6 +22,16 @@ public:
     std::map<std::string, double> index_prices;
     std::map<std::string, OptionsContract> options_data;  // Real-time options data
     std::mutex data_mutex;
+    
+    // Performance metrics
+    std::atomic<uint64_t> market_update_count{0};
+    std::atomic<uint64_t> last_logged_update_count{0};
+    std::atomic<uint64_t> total_latency_ns{0};
+    std::atomic<uint64_t> latency_sample_count{0};
+    std::chrono::steady_clock::time_point last_throughput_log = std::chrono::steady_clock::now();
+    void log_throughput_and_latency();
+    void record_latency(uint64_t latency_ns);
+    void reset_metrics();
     
     // Data verification method
     void printDataStatus() {
