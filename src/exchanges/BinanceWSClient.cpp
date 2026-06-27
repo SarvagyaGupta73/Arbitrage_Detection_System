@@ -5,8 +5,8 @@
 #include <boost/asio/ssl/context.hpp>
 #include <json.hpp>
 #include <atomic>
-#include <thread>
-#include <chrono>
+#include <boost/thread/thread.hpp>
+#include <boost/chrono.hpp>
 
 using json = nlohmann::json;
 
@@ -50,7 +50,7 @@ void BinanceWSClient::run() {
     extern std::atomic<bool> g_shutdown_requested;
     while (!g_shutdown_requested) {
         ws_client.poll();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        boost::this_thread::sleep_for(boost::chrono::milliseconds(1));
     }
     try {
         if (connection_hdl.lock()) {

@@ -1,7 +1,7 @@
 #include "OKXHandlers.hpp"
 #include "../../core/Engine.hpp"
 #include "../../core/ArbitrageEngine.hpp"
-#include <nlohmann/json.hpp>
+#include <json.hpp>
 #include <iostream>
 #include <algorithm>
 #include <mutex>

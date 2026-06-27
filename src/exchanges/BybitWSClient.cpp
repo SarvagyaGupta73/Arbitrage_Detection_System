@@ -3,6 +3,8 @@
 #include <websocketpp/config/asio_client.hpp>
 #include <websocketpp/client.hpp>
 #include <boost/asio/ssl/context.hpp>
+#include <boost/thread/thread.hpp>
+#include <boost/chrono.hpp>
 #include <json.hpp>
 
 // External global shutdown flag
@@ -37,7 +39,7 @@ void BybitWSClient::run() {
     // Run with shutdown check
     while (!g_shutdown_requested) {
         ws_client.poll(); // Non-blocking poll instead of blocking run
-        std::this_thread::sleep_for(std::chrono::milliseconds(1)); // Very small delay for faster shutdown response
+        boost::this_thread::sleep_for(boost::chrono::milliseconds(1)); // Very small delay for faster shutdown response
     }
     
     // Close connection on shutdown

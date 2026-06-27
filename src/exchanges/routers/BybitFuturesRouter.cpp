@@ -1,6 +1,6 @@
 #include "BybitFuturesRouter.hpp"
 #include "../handlers/BybitFuturesHandlers.hpp"
-#include <nlohmann/json.hpp>
+#include <json.hpp>
 #include <iostream>
 
 using json = nlohmann::json;

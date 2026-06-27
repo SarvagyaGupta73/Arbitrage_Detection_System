@@ -1,6 +1,6 @@
 #pragma once
 #include <string>
-#include <nlohmann/json.hpp>
+#include <json.hpp>
 
 // Bybit Spot Handlers
 void handle_bybit_spot_orderbook(const std::string& payload, const std::string& symbol);

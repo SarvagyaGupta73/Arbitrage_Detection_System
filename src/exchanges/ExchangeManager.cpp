@@ -13,10 +13,12 @@
 #include "data/MarkFunding.hpp"
 #include <iostream>
 #include <algorithm>
-#include <thread>
+#include <boost/thread/thread.hpp>
+#include <boost/chrono.hpp>
+#include <boost/thread/thread.hpp>
+#include <boost/chrono.hpp>
 #include <vector>
 #include <memory>
-#include <chrono>
 #include <atomic>
 
 // Global shutdown flag definition
@@ -293,10 +295,10 @@ void ExchangeManager::fetch_current_funding_rates() {
 }
 
 void ExchangeManager::start_periodic_funding_refresh() {
-    std::thread([]() {
+    boost::thread([]() {
         while (g_funding_refresh_running.load()) {
             ExchangeManager::instance().fetch_current_funding_rates();
-            std::this_thread::sleep_for(std::chrono::minutes(1));
+            boost::this_thread::sleep_for(boost::chrono::minutes(1));
         }
     }).detach();
 }
